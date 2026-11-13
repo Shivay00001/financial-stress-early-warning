@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Financial Stress Early Warning Tool — VisionQuantech</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:900px;margin:0 auto;padding:24px 16px;color:#111;line-height:1.5}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:20px;margin-top:28px}
+p.sub{color:#555;margin:0 0 20px}
+label{display:block;font-weight:600;margin:14px 0 4px}
+input[type=text],input[type=number],input[type=date],textarea,select{width:100%;padding:9px 10px;border:1px solid #bbb;border-radius:6px;font:inherit;box-sizing:border-box}
+textarea{min-height:110px;font-family:ui-monospace,Menlo,monospace;font-size:13px}small{color:#666;font-weight:400}
+button{padding:10px 18px;border:0;border-radius:6px;background:#111;color:#fff;font:inherit;cursor:pointer;margin:12px 8px 0 0}
+button.secondary{background:#eee;color:#111}
+#status{color:#555;margin-top:10px}
+.card{border:1px solid #ddd;border-radius:8px;padding:14px 16px;margin:14px 0}
+.err{color:#b00020;white-space:pre-wrap}.note{color:#555;font-size:14px}
+.band{font-size:22px;font-weight:800;padding:4px 14px;border-radius:8px;color:#fff;display:inline-block}
+.b-green{background:#2e7d32}.b-amber{background:#f9a825;color:#111}.b-red{background:#b00020}
+.gauge{height:22px;background:#eee;border-radius:11px;overflow:hidden;margin:10px 0}
+.gauge>div{height:100%}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:14px}
+th,td{border:1px solid #ddd;padding:5px 8px;text-align:left;vertical-align:top}
+th{background:#f5f5f5}
+</style>
+</head>
+<body>
+<h1>Financial Stress Early Warning Tool</h1>
+<p class="sub">Monthly cash, burn, receivables, payables, EMIs and revenue trend in — runway, debt-service cover, current ratio and a red/amber/green stress score out, with the earliest warning signals in plain language. All thresholds are rules of thumb, labelled as such — this is an early-warning aid, not advice.</p>
+<form id="f" onsubmit="calc();return false;">
+<div class="grid">
+<div><label>Cash in bank (Rs.) *<input type="number" id="cash_in_bank" value="300000" min="0" step="1"></label></div>
+<div><label>Monthly burn — avg net cash outflow (Rs./month) *<input type="number" id="monthly_burn" value="100000" min="0" step="1"></label></div>
+<div><label>Monthly revenue (Rs.) *<input type="number" id="monthly_revenue" value="500000" min="0" step="1"></label></div>
+<div><label>Monthly operating expenses (Rs.) *<input type="number" id="monthly_operating_expenses" value="400000" min="0" step="1"></label></div>
+<div><label>Monthly loan EMI (Rs.) *<input type="number" id="monthly_emi" value="50000" min="0" step="1"></label></div>
+<div><label>Revenue trend (%) * <small>Last 3 months vs prior 3, or your estimate. Negative = falling.</small><input type="number" id="revenue_trend_pct" value="-5" step="0.1"></label></div>
+<div><label>Receivables (Rs.) *<input type="number" id="receivables" value="600000" min="0" step="1"></label></div>
+<div><label>Payables (Rs.) *<input type="number" id="payables" value="200000" min="0" step="1"></label></div>
+<div><label>Current assets (Rs.) *<input type="number" id="current_assets" value="800000" min="0" step="1"></label></div>
+<div><label>Current liabilities (Rs.) *<input type="number" id="current_liabilities" value="500000" min="0" step="1"></label></div>
+<div><label>Total debt (Rs.) *<input type="number" id="total_debt" value="1200000" min="0" step="1"></label></div>
+</div>
+<button type="submit">Check stress</button>
+<button type="button" class="secondary" onclick="saveInputs()">Save inputs in browser</button>
+<button type="button" class="secondary" onclick="exportCSV()">Export CSV</button>
+<button type="button" class="secondary" onclick="exportJSON()">Export JSON</button>
+</form>
+<p id="status"></p>
+<div id="out"></div>
+<script>
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function inr(v){return 'Rs.'+Number(v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function num(id,label){
+  var v=Number(document.getElementById(id).value);
+  if(isNaN(v)) throw new Error(label+' must be a number');
+  return v;
+}
+function analyze(){
+  var f={cash_in_bank:num('cash_in_bank','Cash in bank'),monthly_burn:num('monthly_burn','Monthly burn'),monthly_revenue:num('monthly_revenue','Monthly revenue'),monthly_operating_expenses:num('monthly_operating_expenses','Monthly operating expenses'),monthly_emi:num('monthly_emi','Monthly EMI'),revenue_trend_pct:num('revenue_trend_pct','Revenue trend'),receivables:num('receivables','Receivables'),payables:num('payables','Payables'),current_assets:num('current_assets','Current assets'),current_liabilities:num('current_liabilities','Current liabilities'),total_debt:num('total_debt','Total debt')};
+  if(f.cash_in_bank<0) throw new Error('cash_in_bank must be >= 0');
+  ['monthly_burn','monthly_revenue','monthly_operating_expenses','monthly_emi','receivables','payables','current_assets','current_liabilities','total_debt'].forEach(function(k){if(f[k]<0) throw new Error(k+' must be >= 0');});
+  if(f.revenue_trend_pct<-100||f.revenue_trend_pct>1000) throw new Error('revenue_trend_pct must be between -100 and 1000');
+  var runway=f.monthly_burn>0?f.cash_in_bank/f.monthly_burn:null;
+  var noi=f.monthly_revenue-f.monthly_operating_expenses;
+  var dscr=f.monthly_emi>0?noi/f.monthly_emi:null;
+  var cr=f.current_liabilities>0?f.current_assets/f.current_liabilities:null;
+  var score=0, signals=[];
+  function add(p,t){score+=p;signals.push([p,t]);}
+  if(runway!==null){
+    if(runway<3) add(30,'Cash runway is only '+runway.toFixed(1)+' months — at the current burn the cash runs out within a quarter.');
+    else if(runway<6) add(20,'Cash runway is '+runway.toFixed(1)+' months — less than 6 months of cover at the current burn.');
+    else if(runway<12) add(10,'Cash runway is '+runway.toFixed(1)+' months — under a year of cover; build a buffer.');
+  }
+  if(dscr!==null){
+    if(dscr<1) add(25,'Debt-service cover is '+dscr.toFixed(2)+' — monthly operating income does not cover the EMI.');
+    else if(dscr<1.25) add(15,'Debt-service cover is '+dscr.toFixed(2)+' — thin cover over the EMI (rule of thumb: 1.25 or more is comfortable).');
+  } else if(f.monthly_emi===0&&noi<0) add(15,'Monthly operating income is negative ('+inr(noi)+') even with no EMI to pay.');
+  if(cr!==null){
+    if(cr<1) add(20,'Current ratio is '+cr.toFixed(2)+' — short-term liabilities exceed short-term assets.');
+    else if(cr<1.5) add(10,'Current ratio is '+cr.toFixed(2)+' — thin short-term liquidity (rule of thumb: 1.5 or more is comfortable).');
+  }
+  if(f.revenue_trend_pct<0) add(15,'Revenue is falling ('+f.revenue_trend_pct.toFixed(1)+'% trend) — shrinking income while costs continue.');
+  else if(f.revenue_trend_pct===0) add(5,'Revenue is flat (0% trend) — no growth to absorb rising costs.');
+  if(f.payables>0&&f.receivables>f.payables*1.5) add(10,'Receivables ('+inr(f.receivables)+') are over 1.5x payables ('+inr(f.payables)+') — a lot of cash is stuck with customers.');
+  if(f.total_debt>0&&f.monthly_revenue>0&&f.total_debt>f.monthly_revenue*12) add(10,'Total debt ('+inr(f.total_debt)+') is more than a full year of revenue.');
+  score=Math.min(100,score);
+  var band=score>=60?'Red':score>=30?'Amber':'Green';
+  signals.sort(function(a,b){return b[0]-a[0];});
+  var top=signals.slice(0,3).map(function(s){return s[1];});
+  if(!top.length) top=['No warning signals fired on the numbers you entered — keep monitoring monthly.'];
+  return {runway:runway,dscr:dscr,cr:cr,noi:noi,score:score,band:band,signals:top,all:signals.map(function(s){return s[1];})};
+}
+function calc(){
+  var out=document.getElementById('out');
+  try{var r=analyze();}catch(e){out.innerHTML='<p class="err">'+esc(e.message)+'</p>';return;}
+  window._last=r;
+  var color=r.band==='Red'?'#b00020':r.band==='Amber'?'#f9a825':'#2e7d32';
+  var h='<div class="card"><h2>Stress check</h2>';
+  h+='<p><span class="band b-'+r.band.toLowerCase()+'">'+esc(r.band)+'</span> &nbsp; <b>Stress score: '+r.score+'/100</b></p>';
+  h+='<div class="gauge"><div style="width:'+r.score+'%;background:'+color+'"></div></div>';
+  h+='<table><tr><th>Measure</th><th>Value</th><th>Rule of thumb</th></tr>';
+  h+='<tr><td>Cash runway</td><td>'+(r.runway===null?'no burn — cash not depleting':r.runway.toFixed(1)+' months')+'</td><td>Under 3 months is critical</td></tr>';
+  h+='<tr><td>Debt-service coverage (DSCR)</td><td>'+(r.dscr===null?'no EMI':r.dscr.toFixed(2))+'</td><td>Under 1.0: income does not cover EMI; 1.25+ comfortable</td></tr>';
+  h+='<tr><td>Current ratio</td><td>'+(r.cr===null?'n/a':r.cr.toFixed(2))+'</td><td>Under 1.0: short-term liabilities exceed short-term assets; 1.5+ comfortable</td></tr>';
+  h+='<tr><td>Monthly net operating income</td><td>'+inr(r.noi)+'</td><td>Revenue minus operating expenses</td></tr></table>';
+  h+='<h3>Earliest warning signals</h3><ol>';
+  r.signals.forEach(function(s){h+='<li>'+esc(s)+'</li>';});
+  h+='</ol>';
+  h+='<p class="note">Bands: Green 0–29, Amber 30–59, Red 60–100 on this 0–100 stress score. All thresholds are rules of thumb, not advice. The score is an early-warning aid built only from the numbers you entered.</p></div>';
+  out.innerHTML=h;
+  document.getElementById('status').textContent='Calculated from your inputs. Nothing was sent anywhere.';
+}
+var FIELDS=['cash_in_bank','monthly_burn','monthly_revenue','monthly_operating_expenses','monthly_emi','revenue_trend_pct','receivables','payables','current_assets','current_liabilities','total_debt'];
+function saveInputs(){
+  try{var o={};FIELDS.forEach(function(k){o[k]=document.getElementById(k).value;});localStorage.setItem('financial-stress-early-warning-inputs',JSON.stringify(o));document.getElementById('status').textContent='Inputs saved in this browser (localStorage).';}
+  catch(e){document.getElementById('status').textContent='Could not save in this browser: '+e.message;}
+}
+function download(name,content,type){var b=new Blob([content],{type:type});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},1000);}
+function exportCSV(){
+  var r=window._last; if(!r){document.getElementById('status').textContent='Check first, then export.';return;}
+  var lines=['measure,value','stress_score,'+r.score,'stress_band,'+r.band,'runway_months,'+(r.runway===null?'':r.runway),'dscr,'+(r.dscr===null?'':r.dscr),'current_ratio,'+(r.cr===null?'':r.cr),'net_operating_income_monthly,'+r.noi,'','warning_signals'];
+  r.signals.forEach(function(s){lines.push('"'+s.replace(/"/g,'""')+'"');});
+  download('financial-stress-early-warning.csv',lines.join('\n'),'text/csv');
+}
+function exportJSON(){
+  var r=window._last; if(!r){document.getElementById('status').textContent='Check first, then export.';return;}
+  download('financial-stress-early-warning.json',JSON.stringify(r,null,1),'application/json');
+}
+(function(){
+  try{var s=JSON.parse(localStorage.getItem('financial-stress-early-warning-inputs')||'null');if(s){FIELDS.forEach(function(k){if(s[k]!==undefined) document.getElementById(k).value=s[k];});}}catch(e){}
+})();
+</script>
+</body>
+</html>
