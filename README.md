@@ -1,5 +1,7 @@
 # Financial Stress Early Warning Tool
 
+Built by [VisionQuantech](https://visionquantech.com) — AI agents, apps & tools for small businesses.
+
 Monthly cash, burn, receivables, payables, EMIs and revenue trend in — runway, debt-service cover, current ratio and a red/amber/green stress score out.
 
 > No secrets, no external requests, no paid service. Stdlib-only Python server for local runs; the page itself computes everything in the browser, so it also works as a static page.
